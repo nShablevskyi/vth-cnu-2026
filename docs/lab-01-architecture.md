@@ -47,3 +47,15 @@ sequenceDiagram
 ```
 
 **Порядок кроків:** ростер архівується *до* запису в БД — якщо архівація не вдасться, матч не збережеться. Якщо ж збій станеться під час запису, виконується компенсуюча дія `unarchive` (спрощений шаблон Saga).
+
+## 3. Залежності match-analytics-service: до та після рефакторингу
+
+**До** — Transaction Script: `MatchController` напряму залежить від JDBI та HTTP-клієнтів і містить SQL, бізнес-правила та обробку помилок.
+
+![До рефакторингу](img/lab-01-deps-before.png)
+
+**Після** — Light Hexagonal: залежності спрямовані всередину. `MatchApplicationService` знає лише про порти (`RosterPort`, `RatingPort`, `MatchRepository`) та доменну модель; адаптери інфраструктури реалізують ці порти (Dependency Inversion), а DI Micronaut підставляє реалізації.
+
+![Після рефакторингу](img/lab-01-deps-after.png)
+
+Джерела діаграм (Graphviz): `img/lab-01-deps-before.dot`, `img/lab-01-deps-after.dot` (`dot -Tpng file.dot -o file.png`).

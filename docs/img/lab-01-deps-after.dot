@@ -1,0 +1,37 @@
+digraph G {
+  rankdir=TB; newrank=true; nodesep=0.35; ranksep=0.45; compound=true;
+  node [shape=box, style="rounded,filled", fillcolor="#FFFFFF", fontname="DejaVu Sans", fontsize=11, color="#555555"];
+  edge [color="#444444", arrowsize=0.7, fontname="DejaVu Sans", fontsize=9];
+  graph [labeljust=l, fontname="DejaVu Sans", fontsize=11, style="rounded", color="#999999"];
+
+  FE [label="Frontend SPA", fillcolor="#EEEEEE"];
+  subgraph cluster_rest { label="infrastructure/rest"; bgcolor="#F3F6FB";
+    C [label="MatchController\n(JWT, DTO, код помилки → HTTP)"]; }
+  subgraph cluster_app { label="application"; bgcolor="#F2F8F2";
+    S [label="MatchApplicationService\n(сценарій submit / history)"];
+    RP [label="«interface»\nRosterPort"]; RTP [label="«interface»\nRatingPort"]; }
+  subgraph cluster_dom { label="domain"; bgcolor="#FBF7EE";
+    M [label="Match (Aggregate Root)\nPlayerPerformance, RatingChange,\nMatchResult, DomainException"];
+    MR [label="«interface»\nMatchRepository"]; }
+  subgraph cluster_inf { label="infrastructure (адаптери)"; bgcolor="#F3F6FB";
+    RSA [label="RosterServiceAdapter"]; RCA [label="RankCalculatorAdapter"]; JR [label="JdbiMatchRepository"];
+    RSC [label="RosterServiceClient"]; RCC [label="RankCalculatorClient"]; }
+  RS [label="roster-service", shape=cylinder, fillcolor="#EEEEEE"];
+  RC [label="rank-calculator-service", shape=cylinder, fillcolor="#EEEEEE"];
+  DB [label="analytics_db", shape=cylinder, fillcolor="#EEEEEE"];
+
+  {rank=same; RP; RTP; MR; M}
+  {rank=same; RSA; RCA; JR}
+  {rank=same; RSC; RCC}
+  {rank=same; RS; RC; DB}
+
+  FE -> C [label=" POST /matches/submit"];
+  C -> S;
+  S -> RP; S -> RTP; S -> MR; S -> M;
+  RP -> RSA [dir=back, style=dashed, arrowtail=empty, label=" implements"];
+  RTP -> RCA [dir=back, style=dashed, arrowtail=empty, label=" implements"];
+  MR -> JR [dir=back, style=dashed, arrowtail=empty, label=" implements"];
+  RP -> RTP -> MR -> M [style=invis]; RSA -> RCA -> JR [style=invis];
+  RSA -> RSC; RCA -> RCC;
+  RSC -> RS; RCC -> RC; JR -> DB [label=" SQL"];
+}
