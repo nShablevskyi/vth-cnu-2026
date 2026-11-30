@@ -309,6 +309,8 @@ export function renderRosterUI(roster, reason = 'unknown') {
             
             const removeLink = roster._links && roster._links[`remove_agent_${member.agentKey}`];
             const hasRemovePermission = removeLink !== undefined;
+            // HATEOAS: the "make captain" action exists only if the server published transfer_captain.
+            const canTransferCaptain = Boolean(roster._links && roster._links.transfer_captain) && member.roleType !== 'CAPTAIN';
             
             grid.innerHTML += `
                 <div class="bg-valodark/90 border border-gray-700/80 rounded-lg p-3 flex items-center space-x-3 clip-card">
@@ -322,6 +324,12 @@ export function renderRosterUI(roster, reason = 'unknown') {
                         </div>
                         <span class="text-[10px] font-mono text-gray-400 uppercase tracking-widest block">${member.playerTag || member.playerId}</span>
                     </div>
+                    ${canTransferCaptain ? `
+                    <button type="button" data-player-id="${member.playerId}" onclick="transferCaptain('${member.playerId}')"
+                            class="transfer-captain-btn text-[9px] font-mono text-gray-300 border border-gray-600 hover:border-valored hover:text-white px-1.5 py-0.5 rounded uppercase">
+                        Make Captain
+                    </button>
+                    ` : ''}
                     ${hasRemovePermission ? `
                     <button onclick="removeAgent('${member.agentKey}')" class="text-gray-400 hover:text-red-500 hover:bg-red-900/20 p-1 rounded transition">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -490,6 +498,78 @@ window.removeAgent = async (agentKey) => {
 
     loadRoster();
 };
+
+// Shows an API error under the roster action buttons (cleared by the next re-render).
+function showRosterError(message) {
+    const actionsBox = document.getElementById('hateoas-actions');
+    let box = document.getElementById('roster-feedback');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'roster-feedback';
+        box.className = 'mt-2 p-2 text-xs font-mono text-red-300 bg-red-950/80 border border-red-500/60 rounded';
+        if (actionsBox) actionsBox.appendChild(box);
+        else document.body.appendChild(box);
+    }
+    box.textContent = message;
+}
+
+// Reads ErrorDto {code, message} (or Micronaut's _embedded.errors) from a failed response.
+async function readApiError(res) {
+    const raw = await res.text();
+    try {
+        const body = JSON.parse(raw);
+        return body?.message || body?._embedded?.errors?.[0]?.message || raw;
+    } catch {
+        return raw || `HTTP ${res.status}`;
+    }
+}
+
+/**
+ * Transfers the captain role to another roster member.
+ * Pure View / HATEOAS: the request goes to _links.transfer_captain exactly as the
+ * server published it; without that link the action is not available at all.
+ * On success the roster is re-fetched (Re-GET) so the UI is rebuilt from fresh _links.
+ * Returns true on success, false otherwise.
+ */
+export async function transferCaptain(newCaptainId, roster = currentRoster) {
+    const link = roster && roster._links && roster._links.transfer_captain;
+    if (!link) {
+        showRosterError('Captain transfer is not available for this roster.');
+        return false;
+    }
+
+    if (ROSTER_SERVICE === 'mock') {
+        roster.members.forEach(m => { m.roleType = m.playerId === newCaptainId ? 'CAPTAIN' : 'PLAYER'; });
+        roster.captainId = newCaptainId;
+        roster._links = mockServerLinks(roster);
+        renderRosterUI(roster);
+        return true;
+    }
+
+    const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';
+    try {
+        const res = await apiFetch(resolveHalUrl(link.href), {
+            method: link.method,
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Player-Id': CURRENT_USER_ID,
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ newCaptainId })
+        });
+        if (res.ok) {
+            await loadRoster(); // Re-GET: new captain, new _links
+            return true;
+        }
+        showRosterError(`Captain transfer failed (${res.status}): ${await readApiError(res)}`);
+        return false;
+    } catch (e) {
+        showRosterError(`Captain transfer failed: ${e.message || 'network error'}`);
+        return false;
+    }
+}
+
+window.transferCaptain = (newCaptainId) => transferCaptain(newCaptainId);
 
 async function executeHalAction(link) {
     const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';

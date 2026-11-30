@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { renderRosterUI, isValidMatchResult, resolveHalUrl } from './main.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { renderRosterUI, isValidMatchResult, resolveHalUrl, transferCaptain } from './main.js';
 
 describe('HATEOAS UI Contract Tests (ua.cdu.edu.fotius.fspm.valorant)', () => {
     beforeEach(() => {
@@ -131,5 +131,119 @@ describe('resolveHalUrl (follow links, never rebuild routes)', () => {
         const out = resolveHalUrl('/api/v1/rosters/r-101/lock');
         expect(out.endsWith('/api/v1/rosters/r-101/lock')).toBe(true);
         expect(out).not.toBe('/api/v1/rosters/r-101/lock'); // something was prefixed
+    });
+});
+
+describe('Transfer captain (HATEOAS: _links.transfer_captain, PUT /rosters/{id}/captain)', () => {
+    const draftRoster = () => ({
+        id: 'r-101', captainId: 'p-001', mapName: 'Ascent', status: 'DRAFT',
+        members: [
+            { slot: 1, playerId: 'p-001', playerTag: 'ProGamer#EUW', agentKey: 'jett', roleType: 'CAPTAIN' },
+            { slot: 2, playerId: 'p-002', playerTag: 'Player#002', agentKey: 'omen', roleType: 'PLAYER' }
+        ],
+        _links: {
+            self: { href: '/api/v1/rosters/r-101', method: 'GET' },
+            transfer_captain: { href: '/api/v1/rosters/r-101/captain', method: 'PUT' }
+        }
+    });
+
+    const jsonResponse = (status, body) =>
+        new Response(body === undefined ? null : JSON.stringify(body), {
+            status, headers: { 'Content-Type': 'application/json' }
+        });
+
+    beforeEach(() => {
+        document.body.innerHTML = `
+            <div id="auth-box"></div>
+            <div id="user-select"></div>
+            <div id="roster-header"></div>
+            <div id="agents-grid"></div>
+            <div id="hateoas-actions"></div>
+        `;
+        localStorage.setItem('jwt_token', 'jwt-token-for-ProGamer#EUW');
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        localStorage.clear();
+    });
+
+    it('GIVEN DRAFT roster WITH _links.transfer_captain THEN renders MAKE CAPTAIN only for non-captain members', () => {
+        renderRosterUI(draftRoster());
+        const buttons = document.querySelectorAll('.transfer-captain-btn');
+        expect(buttons.length).toBe(1);
+        expect(buttons[0].dataset.playerId).toBe('p-002');
+    });
+
+    it('GIVEN roster WITHOUT _links.transfer_captain (LOCKED) THEN renders no MAKE CAPTAIN buttons', () => {
+        const locked = { ...draftRoster(), status: 'LOCKED', _links: { self: { href: '/api/v1/rosters/r-101', method: 'GET' } } };
+        renderRosterUI(locked);
+        expect(document.querySelectorAll('.transfer-captain-btn').length).toBe(0);
+    });
+
+    it('GIVEN 200 OK THEN sends PUT to the published link and re-fetches the roster (Re-GET)', async () => {
+        const updated = draftRoster();
+        updated.captainId = 'p-002';
+        updated.members[0].roleType = 'PLAYER';
+        updated.members[1].roleType = 'CAPTAIN';
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(jsonResponse(200))
+            .mockResolvedValueOnce(jsonResponse(200, updated));
+        vi.stubGlobal('fetch', fetchMock);
+
+        const ok = await transferCaptain('p-002', draftRoster());
+
+        expect(ok).toBe(true);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const [putUrl, putOptions] = fetchMock.mock.calls[0];
+        expect(putUrl.endsWith('/api/v1/rosters/r-101/captain')).toBe(true);
+        expect(putOptions.method).toBe('PUT');
+        expect(JSON.parse(putOptions.body)).toEqual({ newCaptainId: 'p-002' });
+        expect(putOptions.headers['X-Player-Id']).toBeDefined();
+        expect(putOptions.headers['Authorization']).toBe('Bearer jwt-token-for-ProGamer#EUW');
+
+        const [getUrl, getOptions] = fetchMock.mock.calls[1];
+        expect(getUrl.endsWith('/api/v1/rosters/r-101')).toBe(true);
+        expect(getOptions.method).toBeUndefined(); // plain GET
+
+        // UI rebuilt from the fresh response: p-001 now gets the button, p-002 is captain
+        const buttons = document.querySelectorAll('.transfer-captain-btn');
+        expect(buttons.length).toBe(1);
+        expect(buttons[0].dataset.playerId).toBe('p-001');
+    });
+
+    it.each([
+        // codes/messages as RosterController / Roster aggregate return them
+        [400, 'SELF_CAPTAIN_TRANSFER', 'newCaptainId must differ from the current captain ID'],
+        [403, 'FORBIDDEN_NOT_CAPTAIN', 'Only roster captain (p-001) can perform this action'],
+        [404, 'NOT_FOUND_MEMBER', 'New captain must be a current member of the roster'],
+        // stale UI: roster was locked by another tab after this page rendered the button
+        [409, 'ROSTER_NOT_IN_DRAFT', 'Cannot transfer captain when roster status is LOCKED']
+    ])('GIVEN %i %s THEN shows the API error and does NOT re-fetch the roster', async (status, code, message) => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(status, { code, message }));
+        vi.stubGlobal('fetch', fetchMock);
+        renderRosterUI(draftRoster());
+
+        const ok = await transferCaptain('p-009', draftRoster());
+
+        expect(ok).toBe(false);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const feedback = document.getElementById('roster-feedback');
+        expect(feedback).not.toBeNull();
+        expect(feedback.textContent).toContain(String(status));
+        expect(feedback.textContent).toContain(message);
+        // roster on screen is unchanged: p-002 still offered as new captain
+        expect(document.querySelector('.transfer-captain-btn').dataset.playerId).toBe('p-002');
+    });
+
+    it('GIVEN roster without transfer_captain link THEN does not call the API at all', async () => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+        const roster = { ...draftRoster(), _links: {} };
+
+        const ok = await transferCaptain('p-002', roster);
+
+        expect(ok).toBe(false);
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 });
