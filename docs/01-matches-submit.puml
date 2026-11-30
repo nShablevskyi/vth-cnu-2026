@@ -1,0 +1,111 @@
+@startuml 01-matches-submit
+title POST /api/v1/matches/submit — Activity Diagram (Swim Lanes)
+skinparam defaultFontName "DejaVu Sans"
+skinparam shadowing false
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #555555
+skinparam ArrowColor #444444
+skinparam SwimlaneBorderColor #999999
+
+|Frontend SPA (Client)|
+start
+:Гравець заповнює форму матчу;
+if (_links.submit_match є у ростері?) then ([ні])
+  :Помилка «ростер не відкритий для подачі»;
+  stop
+else ([так])
+endif
+:POST /api/v1/matches/submit
+Authorization: Bearer <JWT>;
+
+|match-analytics-service|
+if (Bearer-токен у заголовку?) then ([ні])
+  #FDECEC:401 Unauthorized;
+  |Frontend SPA (Client)|
+  :Картка помилки (401);
+  stop
+else ([так])
+endif
+|match-analytics-service|
+:GET /api/v1/rosters/{id}
+(Bearer JWT);
+
+|roster-service|
+if (JWT валідний? (JwtAuthenticationFilter)) then ([ні])
+  :401 INVALID_TOKEN;
+  |match-analytics-service|
+  #FDECEC:400 Bad Request
+  (не вдалося перевірити ростер);
+  |Frontend SPA (Client)|
+  :Картка помилки (400);
+  stop
+else ([так])
+  |roster-service|
+  :Повернути ростер зі status;
+endif
+
+|match-analytics-service|
+if (Статус ростеру?) then ([ARCHIVED])
+  #FDECEC:409 Conflict;
+  |Frontend SPA (Client)|
+  :Картка «матч уже зафіксовано»;
+  stop
+elseif () then ([DRAFT або 404 не знайдено])
+  |match-analytics-service|
+  #FDECEC:400 Bad Request;
+  |Frontend SPA (Client)|
+  :Картка помилки (400);
+  stop
+else ([LOCKED])
+endif
+
+|match-analytics-service|
+:POST /internal/v1/calculate-rating;
+|rank-calculator-service|
+:Розрахувати deltaRR і tierStatus;
+|match-analytics-service|
+:POST /api/v1/rosters/{id}/archive;
+|roster-service|
+:archive(): LOCKED → ARCHIVED;
+|match-analytics-service|
+if (Відповідь archive?) then ([409 вже ARCHIVED])
+  #FDECEC:409 Conflict;
+  |Frontend SPA (Client)|
+  :Картка «матч уже зафіксовано»;
+  stop
+elseif () then ([інша помилка])
+  |match-analytics-service|
+  #FDECEC:400 Bad Request;
+  |Frontend SPA (Client)|
+  :Картка помилки (400);
+  stop
+else ([204])
+endif
+|match-analytics-service|
+:Транзакція: INSERT matches, match_players;
+|analytics_db|
+:Запис рядків matches, match_players;
+|match-analytics-service|
+if (Запис у БД успішний?) then ([ні])
+  :Компенсація: POST /api/v1/rosters/{id}/unarchive;
+  |roster-service|
+  :unarchive(): ARCHIVED → DRAFT;
+  |match-analytics-service|
+  #FDECEC:500 Internal Server Error;
+  |Frontend SPA (Client)|
+  :Картка помилки (500);
+  stop
+else ([так])
+  |match-analytics-service|
+  #E8F5E9:200 OK {matchId, deltaRR, tierStatus};
+endif
+
+|Frontend SPA (Client)|
+:Показати deltaRR і tierStatus;
+:Re-GET /api/v1/rosters/{id};
+|roster-service|
+:Ростер ARCHIVED, _links: {self, unarchive};
+|Frontend SPA (Client)|
+:UI перемальовується за новими _links;
+stop
+@enduml
