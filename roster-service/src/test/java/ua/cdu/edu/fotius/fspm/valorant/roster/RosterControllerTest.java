@@ -413,4 +413,128 @@ class RosterControllerTest {
             assertFalse(body.contains("\"lock_in\""));
         }
     }
+
+    @Nested
+    @DisplayName("GIVEN a captain transfer request that breaks a rule (PUT /rosters/{id}/captain)")
+    class TransferCaptainErrorTests {
+
+        private void addMember(String token, int slot, String playerId, String agentKey) {
+            var req = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                    new RosterController.AddAgentRequest(slot, playerId, agentKey))
+                .header("X-Player-Id", "p-001")
+                .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(req, String.class);
+        }
+
+        private void post(String token, String action) {
+            var req = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/" + action, "")
+                .header("X-Player-Id", "p-001")
+                .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(req, String.class);
+        }
+
+        private HttpClientResponseException transfer(String token, String rosterId, String actorId, String newCaptainId) {
+            var req = HttpRequest.PUT("/api/v1/rosters/" + rosterId + "/captain",
+                    new RosterController.TransferCaptainRequest(newCaptainId))
+                .header("X-Player-Id", actorId)
+                .header("Authorization", "Bearer " + token);
+            return assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(req, String.class));
+        }
+
+        /** Error body must be exactly ErrorDto {code, message}: no exception class names, no stack trace. */
+        private void assertErrorDto(HttpClientResponseException ex, String expectedCode) {
+            String body = ex.getResponse().getBody(String.class).orElse("");
+            assertTrue(body.contains("\"code\":\"" + expectedCode + "\""), "unexpected body: " + body);
+            assertTrue(body.contains("\"message\":"), "message is missing: " + body);
+            assertFalse(body.contains("Exception"), "internal exception leaked: " + body);
+            assertFalse(body.contains("\tat ") || body.contains("stackTrace"), "stack trace leaked: " + body);
+        }
+
+        @Test
+        @DisplayName("WHEN actor is a member but NOT the captain THEN 403 FORBIDDEN_NOT_CAPTAIN")
+        void testNonCaptainReturns403() throws Exception {
+            String token = authToken();
+            addMember(token, 1, "p-002", "jett");
+            addMember(token, 2, "p-003", "omen");
+
+            var ex = transfer(token, TEST_ROSTER_ID, "p-002", "p-003");
+
+            assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+            assertErrorDto(ex, "FORBIDDEN_NOT_CAPTAIN");
+        }
+
+        @Test
+        @DisplayName("WHEN new captain does not exist THEN 404 NOT_FOUND_MEMBER")
+        void testNonExistentPlayerReturns404() throws Exception {
+            String token = authToken();
+            addMember(token, 1, "p-002", "jett");
+
+            var ex = transfer(token, TEST_ROSTER_ID, "p-001", "p-999");
+
+            assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
+            assertErrorDto(ex, "NOT_FOUND_MEMBER");
+        }
+
+        @Test
+        @DisplayName("WHEN new captain exists but is NOT in this roster THEN 404 NOT_FOUND_MEMBER")
+        void testPlayerOutsideRosterReturns404() throws Exception {
+            String token = authToken();
+            addMember(token, 1, "p-002", "jett");
+
+            var ex = transfer(token, TEST_ROSTER_ID, "p-001", "p-004"); // p-004 is seeded, but not a member
+
+            assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
+            assertErrorDto(ex, "NOT_FOUND_MEMBER");
+        }
+
+        @Test
+        @DisplayName("WHEN captain transfers to himself THEN 400 SELF_CAPTAIN_TRANSFER")
+        void testSelfTransferReturns400() throws Exception {
+            String token = authToken();
+
+            var ex = transfer(token, TEST_ROSTER_ID, "p-001", "p-001");
+
+            assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+            assertErrorDto(ex, "SELF_CAPTAIN_TRANSFER");
+        }
+
+        @Test
+        @DisplayName("WHEN roster is LOCKED THEN 409 ROSTER_NOT_IN_DRAFT")
+        void testLockedRosterReturns409() throws Exception {
+            String token = authToken();
+            addMember(token, 1, "p-002", "jett");
+            addMember(token, 2, "p-003", "omen");
+            post(token, "lock");
+
+            var ex = transfer(token, TEST_ROSTER_ID, "p-001", "p-002");
+
+            assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+            assertErrorDto(ex, "ROSTER_NOT_IN_DRAFT");
+        }
+
+        @Test
+        @DisplayName("WHEN roster is ARCHIVED THEN 409 ROSTER_NOT_IN_DRAFT")
+        void testArchivedRosterReturns409() throws Exception {
+            String token = authToken();
+            addMember(token, 1, "p-002", "jett");
+            post(token, "archive");
+
+            var ex = transfer(token, TEST_ROSTER_ID, "p-001", "p-002");
+
+            assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+            assertErrorDto(ex, "ROSTER_NOT_IN_DRAFT");
+        }
+
+        @Test
+        @DisplayName("WHEN roster does not exist THEN 404 ROSTER_NOT_FOUND")
+        void testUnknownRosterReturns404() throws Exception {
+            String token = authToken();
+
+            var ex = transfer(token, "r-does-not-exist", "p-001", "p-002");
+
+            assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
+            assertErrorDto(ex, "ROSTER_NOT_FOUND");
+        }
+    }
 }
