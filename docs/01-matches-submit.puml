@@ -20,7 +20,7 @@ Authorization: Bearer <JWT>;
 
 |match-analytics-service|
 if (Bearer-токен у заголовку?) then ([ні])
-  #FDECEC:401 Unauthorized;
+  :401 Unauthorized;
   |Frontend SPA (Client)|
   :Картка помилки (401);
   stop
@@ -34,7 +34,7 @@ endif
 if (JWT валідний? (JwtAuthenticationFilter)) then ([ні])
   :401 INVALID_TOKEN;
   |match-analytics-service|
-  #FDECEC:400 Bad Request
+  :400 Bad Request
   (не вдалося перевірити ростер);
   |Frontend SPA (Client)|
   :Картка помилки (400);
@@ -46,13 +46,13 @@ endif
 
 |match-analytics-service|
 if (Статус ростеру?) then ([ARCHIVED])
-  #FDECEC:409 Conflict;
+  :409 Conflict;
   |Frontend SPA (Client)|
   :Картка «матч уже зафіксовано»;
   stop
 elseif () then ([DRAFT або 404 не знайдено])
   |match-analytics-service|
-  #FDECEC:400 Bad Request;
+  :400 Bad Request;
   |Frontend SPA (Client)|
   :Картка помилки (400);
   stop
@@ -69,13 +69,13 @@ endif
 :archive(): LOCKED → ARCHIVED;
 |match-analytics-service|
 if (Відповідь archive?) then ([409 вже ARCHIVED])
-  #FDECEC:409 Conflict;
+  :409 Conflict;
   |Frontend SPA (Client)|
   :Картка «матч уже зафіксовано»;
   stop
 elseif () then ([інша помилка])
   |match-analytics-service|
-  #FDECEC:400 Bad Request;
+  :400 Bad Request;
   |Frontend SPA (Client)|
   :Картка помилки (400);
   stop
@@ -91,13 +91,13 @@ if (Запис у БД успішний?) then ([ні])
   |roster-service|
   :unarchive(): ARCHIVED → DRAFT;
   |match-analytics-service|
-  #FDECEC:500 Internal Server Error;
+  :500 Internal Server Error;
   |Frontend SPA (Client)|
   :Картка помилки (500);
   stop
 else ([так])
   |match-analytics-service|
-  #E8F5E9:200 OK {matchId, deltaRR, tierStatus};
+  :200 OK {matchId, deltaRR, tierStatus};
 endif
 
 |Frontend SPA (Client)|
