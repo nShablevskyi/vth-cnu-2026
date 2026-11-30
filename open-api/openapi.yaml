@@ -307,6 +307,31 @@ paths:
         '200':
           description: RR Delta & Tier Status
 
+  /api/v1/health:
+    get:
+      summary: Liveness / readiness probe (public, no JWT)
+      description: |
+        Implemented by every service (roster :8080, match-analytics :8081, rank-calculator :8082).
+        Services with PostgreSQL also check the DB connection (SELECT 1) and answer 503 if it is down.
+        Called by the frontend prewarmCloudServices() to wake scaled-to-zero Cloud Run instances.
+      tags: [Observability]
+      security: []
+      responses:
+        '200':
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example: {status: UP, service: roster-service, database: UP}
+        '503':
+          description: Service is up but its database is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example: {status: DOWN, service: roster-service, database: DOWN}
+
 components:
   securitySchemes:
     bearerAuth:
@@ -315,6 +340,21 @@ components:
       bearerFormat: JWT
 
   schemas:
+    HealthStatus:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+        service:
+          type: string
+          example: roster-service
+        database:
+          type: string
+          enum: [UP, DOWN]
+          description: Absent for the stateless rank-calculator-service
+
     LoginRequest:
       type: object
       required: [playerTag, pin]
