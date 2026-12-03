@@ -13,6 +13,7 @@ import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.exception.DomainExceptio
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.Match;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.MatchHistoryEntry;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.MatchResult;
+import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.PlayerId;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.RatingChange;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.repository.MatchRepository;
 
@@ -45,7 +46,7 @@ public class MatchApplicationService {
         String status = rosterPort.getStatus(cmd.rosterId(), bearerToken);
         if ("ARCHIVED".equals(status)) {
             throw new DomainException("CONFLICT_ALREADY_SUBMITTED",
-                "Match already submitted for roster " + cmd.rosterId());
+                "Match already submitted for roster " + cmd.rosterId().value());
         }
         if (!"LOCKED".equals(status)) {
             throw new DomainException("ROSTER_NOT_LOCKED",
@@ -73,12 +74,12 @@ public class MatchApplicationService {
             } catch (RuntimeException compensationError) {
                 log.warn("Compensation failed for roster {}: {}", cmd.rosterId(), compensationError.getMessage());
             }
-            throw new DomainException("PERSISTENCE_FAILED", "Failed to save match for roster " + cmd.rosterId());
+            throw new DomainException("PERSISTENCE_FAILED", "Failed to save match for roster " + cmd.rosterId().value());
         }
         return match;
     }
 
-    public List<MatchHistoryEntry> getHistory(String playerId) {
+    public List<MatchHistoryEntry> getHistory(PlayerId playerId) {
         return matchRepository.findHistoryByPlayer(playerId);
     }
 }

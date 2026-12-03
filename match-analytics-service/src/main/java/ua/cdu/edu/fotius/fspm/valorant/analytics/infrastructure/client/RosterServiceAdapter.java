@@ -1,5 +1,7 @@
 package ua.cdu.edu.fotius.fspm.valorant.analytics.infrastructure.client;
 
+import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.RosterId;
+
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -21,12 +23,12 @@ public class RosterServiceAdapter implements RosterPort {
     }
 
     @Override
-    public String getStatus(String rosterId, String bearerToken) {
+    public String getStatus(RosterId rosterId, String bearerToken) {
         try {
-            return client.getRoster(rosterId, bearerToken).status();
+            return client.getRoster(rosterId.value(), bearerToken).status();
         } catch (HttpClientResponseException e) {
             if (e.getStatus().getCode() == 404) {
-                throw new DomainException("ROSTER_NOT_FOUND", "Roster not found for roster " + rosterId);
+                throw new DomainException("ROSTER_NOT_FOUND", "Roster not found for roster " + rosterId.value());
             }
             throw unavailable(rosterId, e);
         } catch (RuntimeException e) {
@@ -35,12 +37,12 @@ public class RosterServiceAdapter implements RosterPort {
     }
 
     @Override
-    public void archive(String rosterId, String bearerToken) {
+    public void archive(RosterId rosterId, String bearerToken) {
         try {
-            client.archiveRoster(rosterId, bearerToken);
+            client.archiveRoster(rosterId.value(), bearerToken);
         } catch (HttpClientResponseException e) {
             if (e.getStatus().getCode() == 409) {
-                throw new DomainException("CONFLICT_ALREADY_SUBMITTED", "Match already submitted for roster " + rosterId);
+                throw new DomainException("CONFLICT_ALREADY_SUBMITTED", "Match already submitted for roster " + rosterId.value());
             }
             throw archiveFailed(rosterId, e);
         } catch (RuntimeException e) {
@@ -49,16 +51,16 @@ public class RosterServiceAdapter implements RosterPort {
     }
 
     @Override
-    public void unarchive(String rosterId, String bearerToken) {
-        client.unarchiveRoster(rosterId, bearerToken);
+    public void unarchive(RosterId rosterId, String bearerToken) {
+        client.unarchiveRoster(rosterId.value(), bearerToken);
     }
 
-    private static DomainException unavailable(String rosterId, Exception e) {
+    private static DomainException unavailable(RosterId rosterId, Exception e) {
         return new DomainException("ROSTER_UNAVAILABLE",
-            "Could not verify roster status for roster " + rosterId + ": " + e.getMessage());
+            "Could not verify roster status for roster " + rosterId.value() + ": " + e.getMessage());
     }
 
-    private static DomainException archiveFailed(String rosterId, Exception e) {
-        return new DomainException("ARCHIVE_FAILED", "Failed to archive roster " + rosterId + ": " + e.getMessage());
+    private static DomainException archiveFailed(RosterId rosterId, Exception e) {
+        return new DomainException("ARCHIVE_FAILED", "Failed to archive roster " + rosterId.value() + ": " + e.getMessage());
     }
 }

@@ -24,7 +24,9 @@ import ua.cdu.edu.fotius.fspm.valorant.analytics.application.MatchApplicationSer
 import ua.cdu.edu.fotius.fspm.valorant.analytics.application.SubmitMatchCommand;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.exception.DomainException;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.Match;
+import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.PlayerId;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.PlayerPerformance;
+import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.RosterId;
 
 /**
  * Вхідний REST-адаптер (тонкий контролер): перевіряє токен, перетворює DTO ↔ доменні об'єкти
@@ -59,22 +61,22 @@ public class MatchController {
             .filter(h -> !h.isBlank() && h.startsWith("Bearer "))
             .orElseThrow(() -> new HttpStatusException(HttpStatus.UNAUTHORIZED, "Missing or invalid Bearer token"));
 
-        var performance = new PlayerPerformance(request.playerId(), request.kills(), request.deaths(),
+        var performance = new PlayerPerformance(new PlayerId(request.playerId()), request.kills(), request.deaths(),
             request.assists(), request.combatScore(), request.isAfk());
-        var command = new SubmitMatchCommand(request.rosterId(), request.mapName(), request.isWin(),
+        var command = new SubmitMatchCommand(new RosterId(request.rosterId()), request.mapName(), request.isWin(),
             request.roundMargin(), performance);
 
         Match match = matchService.submitMatch(command, token);
-        return new MatchSubmissionResponse(match.getId(), match.getRatingChange().deltaRR(),
-            match.getRatingChange().tierStatus());
+        return new MatchSubmissionResponse(match.getId().value(), match.getRatingChange().deltaRR(),
+            match.getRatingChange().tierStatus().name());
     }
 
     @ExecuteOn(TaskExecutors.BLOCKING)
     @Get("/history/{playerId}")
     public HttpResponse<List<MatchHistoryItemDto>> getMatchHistory(String playerId) {
         log.info("GET /matches/history/{}", playerId);
-        List<MatchHistoryItemDto> history = matchService.getHistory(playerId).stream()
-            .map(e -> new MatchHistoryItemDto(e.matchId(), e.mapName(), e.result().name(), e.deltaRR(), e.tierStatus()))
+        List<MatchHistoryItemDto> history = matchService.getHistory(new PlayerId(playerId)).stream()
+            .map(e -> new MatchHistoryItemDto(e.matchId().value(), e.mapName(), e.result().name(), e.deltaRR(), e.tierStatus().name()))
             .toList();
         return HttpResponse.ok(history);
     }
