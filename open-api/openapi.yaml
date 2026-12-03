@@ -314,6 +314,10 @@ paths:
         Implemented by every service (roster :8080, match-analytics :8081, rank-calculator :8082).
         Services with PostgreSQL also check the DB connection (SELECT 1) and answer 503 if it is down.
         Called by the frontend prewarmCloudServices() to wake scaled-to-zero Cloud Run instances.
+        Risk: the endpoint is public and every call runs a DB query, so request floods can
+        exhaust the DB connection pool, keep Neon compute awake and scale Cloud Run up (cost).
+        Mitigations: cache the DB check for a few seconds, keep a cheap liveness check without DB,
+        rate-limit at the edge (Cloud Armor / API Gateway), expose detailed readiness only internally.
       tags: [Observability]
       security: []
       responses:
